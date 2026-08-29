@@ -99,7 +99,3 @@ This reflects **one gold-labeled call evaluated so far**, not the complete 6-cal
 - A confidence-calibration check: have the extraction step output its own per-field confidence, then verify whether high-confidence answers really are more accurate
 - A/B testing of prompt variants against the same gold set before rolling changes out
 - Expanding the gold set incrementally as new real calls come in
-
----
-
-Part of a broader portfolio of AI automation projects — see the [Invoice Auditor](../invoice-auditor), [Research Report Generator](../research-report-generator), and [Self-Healing Pipeline](../self-healing-pipeline).
