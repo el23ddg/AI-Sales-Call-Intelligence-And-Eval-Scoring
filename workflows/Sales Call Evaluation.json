@@ -1,0 +1,537 @@
+{
+  "name": "Sales Call Evaluation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                5
+              ],
+              "triggerAtHour": 23
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "423640b4-f875-4250-9588-0da6bfb40dd0",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "18pWtty1b4Oz6bdGcB4DwljqqTlQ7iL_ClCbDJMEe0O8",
+          "mode": "list",
+          "cachedResultName": "Sales Call Gold Labels",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/18pWtty1b4Oz6bdGcB4DwljqqTlQ7iL_ClCbDJMEe0O8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1527822930,
+          "mode": "list",
+          "cachedResultName": "Gold Labels",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/18pWtty1b4Oz6bdGcB4DwljqqTlQ7iL_ClCbDJMEe0O8/edit#gid=1527822930"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "964e79eb-ff98-4913-b0a5-aca822175cd2",
+      "name": "Get Gold Labels",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "O62lBa9soSQiqvHO",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1mPc5VURUQxMJECwxSFVTqKwSksT0fX8_XlNgWS1jmA0",
+          "mode": "list",
+          "cachedResultName": "Sales Call Extraction Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mPc5VURUQxMJECwxSFVTqKwSksT0fX8_XlNgWS1jmA0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mPc5VURUQxMJECwxSFVTqKwSksT0fX8_XlNgWS1jmA0/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        0
+      ],
+      "id": "bf7f4e65-612a-452c-b5f2-f117fd5ecfc5",
+      "name": "Get AI Extractions",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "O62lBa9soSQiqvHO",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const goldRows = $('Get Gold Labels').all().map(item => item.json);\nconst aiRows = $('Get AI Extractions').all().map(item => item.json);\n\nconst joined = [];\n\nfor (const gold of goldRows) {\n  const aiMatch = aiRows.find(ai => ai.call_id === gold.call_id);\n  if (aiMatch) {\n    let aiParsed;\n    try {\n      aiParsed = JSON.parse(aiMatch.full_extraction_json);\n    } catch (e) {\n      continue; // skip if AI data is malformed\n    }\n    joined.push({\n      json: {\n        call_id: gold.call_id,\n        gold,\n        ai: aiParsed\n      }\n    });\n  }\n}\n\nreturn joined;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "40281563-dbb5-4b8d-a703-9b5eb4d10282",
+      "name": "Join Gold and AI Data"
+    },
+    {
+      "parameters": {
+        "batchSize": 3,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "75bcf267-c4e0-4d03-9553-64a4f164514e",
+      "name": "Batch for Rate Limit"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.candidates[0].content.parts[0].text;\nconst cleaned = raw.replace(/```json|```/g, \"\").trim();\nconst call_id = $('Prep Call for Judging').item.json.call_id;\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  return [{ json: { call_id, parse_error: true, raw } }];\n}\n\nconst output = [];\nfor (const [field, result] of Object.entries(parsed)) {\n  output.push({\n    json: {\n      call_id,\n      field_name: field,\n      score: result.score,\n      note: result.note\n    }\n  });\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1776,
+        128
+      ],
+      "id": "1a3360b3-a96f-43b7-9366-603a2262df27",
+      "name": "Parse Judge Response"
+    },
+    {
+      "parameters": {
+        "amount": 20
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1968,
+        128
+      ],
+      "id": "3423a2c8-9631-4f95-8e1c-6ea518e3dfe7",
+      "name": "Wait",
+      "webhookId": "413964d8-adce-4c52-bb56-435e40c5ad43"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst fieldScores = {};\n\nfor (const item of items) {\n  const field = item.json.field_name;\n  const score = item.json.score;\n\n  if (!fieldScores[field]) {\n    fieldScores[field] = { correct: 0, partial: 0, wrong: 0, total: 0 };\n  }\n\n  if (score === \"correct\" || score === \"partial\" || score === \"wrong\") {\n    fieldScores[field][score]++;\n  } else {\n    fieldScores[field][\"wrong\"]++; // treat unrecognized scores as wrong, don't silently drop them\n  }\n  fieldScores[field].total++;\n}\n\nconst summary = Object.entries(fieldScores).map(([field, counts]) => ({\n  json: {\n    field,\n    accuracy_pct: Math.round((counts.correct / counts.total) * 100),\n    correct: counts.correct,\n    partial: counts.partial,\n    wrong: counts.wrong,\n    total: counts.total,\n    run_date: new Date().toISOString()\n  }\n}));\n\nreturn summary;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        -96
+      ],
+      "id": "9b0c03c2-ea19-4625-81ff-dfac5877a783",
+      "name": "Aggregate Metrics"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1zrP_gqs-TFV-sZZ6xpduXnkViPt-FebTHP8xBgGQKn4",
+          "mode": "list",
+          "cachedResultName": "Eval Metrics Over Time",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zrP_gqs-TFV-sZZ6xpduXnkViPt-FebTHP8xBgGQKn4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1zrP_gqs-TFV-sZZ6xpduXnkViPt-FebTHP8xBgGQKn4/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_date": "={{ $json.run_date }}",
+            "field": "={{ $json.field }}",
+            "accuracy_pct": "={{ $json.accuracy_pct }}",
+            "correct": "={{ $json.correct }}",
+            "partial": "={{ $json.partial }}",
+            "wrong": "={{ $json.wrong }}",
+            "total": "={{ $json.total }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_date",
+              "displayName": "run_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "field",
+              "displayName": "field",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "accuracy_pct",
+              "displayName": "accuracy_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "correct",
+              "displayName": "correct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "partial",
+              "displayName": "partial",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wrong",
+              "displayName": "wrong",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1792,
+        -96
+      ],
+      "id": "9504da56-1db9-48eb-987f-9c133151562d",
+      "name": "Log Metrics",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "O62lBa9soSQiqvHO",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst lines = items.map(i => `• ${i.json.field}: ${i.json.accuracy_pct}% (${i.json.correct}/${i.json.total} correct)`);\nreturn [{ json: { summary_text: \"📊 Weekly Extraction Accuracy Report\\n\\n\" + lines.join(\"\\n\") } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        -96
+      ],
+      "id": "ffc429e4-5f5a-43f5-9b2d-cc07f0b9ae8e",
+      "name": "Build Summary Message"
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BR9Q39F8U",
+          "mode": "list",
+          "cachedResultName": "all-myprojects"
+        },
+        "text": "={{ $json.summary_text }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2240,
+        -96
+      ],
+      "id": "bdc6bc90-ecb5-4d76-a4b2-db8cab430534",
+      "name": "Send Weekly Summary",
+      "webhookId": "d66298ea-3a65-45ab-ae00-faa0ffa890a9",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "xRhrj4gI2jw9rjm3",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const fieldsToScore = [\n  \"deal_stage_signal\",\n  \"buying_intent_score\",\n  \"objections\",\n  \"competitors_mentioned\",\n  \"next_steps\",\n  \"budget_mentioned\",\n  \"decision_makers_identified\",\n  \"key_pain_points\",\n  \"sentiment\"\n];\n\nconst output = [];\n\nfor (const item of $input.all()) {\n  const { call_id, gold, ai } = item.json;\n\n  const goldSubset = {};\n  const aiSubset = {};\n\n  for (const field of fieldsToScore) {\n    goldSubset[field] = gold[field];\n    const aiVal = ai[field];\n    aiSubset[field] = Array.isArray(aiVal) ? aiVal.join(\", \") : (aiVal !== undefined && aiVal !== null ? aiVal : \"MISSING\");\n  }\n\n  output.push({\n    json: {\n      call_id,\n      gold_subset: goldSubset,\n      ai_subset: aiSubset\n    }\n  });\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "id": "1af3f51d-4cbd-48e4-afac-17fecdd2d588",
+      "name": "Prep Call for Judging"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.request_body }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        128
+      ],
+      "id": "25d48e82-bc87-4f2e-a51a-2b6def7f2721",
+      "name": "Judge Call",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NhOZk8FY3sWBBPXk",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n\nconst promptText = `You are grading an AI extraction against a human-verified gold answer for a sales call. For EACH field listed below, score it independently.\n\nGOLD (human) ANSWERS:\n${JSON.stringify(item.gold_subset)}\n\nAI EXTRACTED ANSWERS:\n${JSON.stringify(item.ai_subset)}\n\nFor each field, score:\n- \"correct\" = matches in substance (wording can differ)\n- \"partial\" = captures some but misses nuance or is incomplete\n- \"wrong\" = factually incorrect or contradicts the gold answer\n\nReturn strict JSON, no markdown fences, with one entry per field, using this exact structure:\n{\"deal_stage_signal\": {\"score\": \"correct\", \"note\": \"example\"}, \"buying_intent_score\": {\"score\": \"correct\", \"note\": \"example\"}, \"objections\": {\"score\": \"correct\", \"note\": \"example\"}, \"competitors_mentioned\": {\"score\": \"correct\", \"note\": \"example\"}, \"next_steps\": {\"score\": \"correct\", \"note\": \"example\"}, \"budget_mentioned\": {\"score\": \"correct\", \"note\": \"example\"}, \"decision_makers_identified\": {\"score\": \"correct\", \"note\": \"example\"}, \"key_pain_points\": {\"score\": \"correct\", \"note\": \"example\"}, \"sentiment\": {\"score\": \"correct\", \"note\": \"example\"}}`;\n\nconst requestBody = {\n  contents: [{\n    parts: [{ text: promptText }]\n  }]\n};\n\nreturn [{\n  json: {\n    call_id: item.call_id,\n    request_body: JSON.stringify(requestBody)\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "759a8fe4-2508-4b8f-87c7-dd0d0ddbd4ce",
+      "name": "Build Judge Prompt"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Gold Labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Gold Labels": {
+      "main": [
+        [
+          {
+            "node": "Get AI Extractions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get AI Extractions": {
+      "main": [
+        [
+          {
+            "node": "Join Gold and AI Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Join Gold and AI Data": {
+      "main": [
+        [
+          {
+            "node": "Prep Call for Judging",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Batch for Rate Limit": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Judge Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Judge Response": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Batch for Rate Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Metrics": {
+      "main": [
+        [
+          {
+            "node": "Log Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Metrics": {
+      "main": [
+        [
+          {
+            "node": "Build Summary Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Summary Message": {
+      "main": [
+        [
+          {
+            "node": "Send Weekly Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep Call for Judging": {
+      "main": [
+        [
+          {
+            "node": "Build Judge Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Judge Call": {
+      "main": [
+        [
+          {
+            "node": "Parse Judge Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Judge Prompt": {
+      "main": [
+        [
+          {
+            "node": "Batch for Rate Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f4278ddc-94d2-4744-b066-ef0dd0cce616",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6bf2f277eb096f9dee18f5b4df025385927910c175871a0108ce125439c38285"
+  },
+  "nodeGroups": [],
+  "id": "C8t3hI2WVvMyf1B3",
+  "tags": []
+}

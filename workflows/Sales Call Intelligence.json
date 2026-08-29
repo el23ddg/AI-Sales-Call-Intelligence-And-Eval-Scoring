@@ -1,0 +1,602 @@
+{
+  "name": "Sales Call Intelligence",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Upload Transcript ",
+        "formDescription": "Sales call transcript upload ",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Call ID",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Transcript",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "id": "f6f9d873-19f6-4815-9865-b6d4e07b1a62",
+      "name": "On form submission",
+      "webhookId": "06cc3db2-c678-4752-b1d1-cb385d7e8b25"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7918edb1-7766-45a4-a997-58498b1d3577",
+              "name": "call_id",
+              "value": "={{ $json['Call ID'] }}",
+              "type": "string"
+            },
+            {
+              "id": "e312cb6e-637c-45ea-9569-c9decb66e4af",
+              "name": "transcript",
+              "value": "={{ $json['Transcript'] }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "a2e9e9b3-585e-4282-9887-8d25538ddfce",
+      "name": "Set Inputs"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  contents: [{\n    parts: [{\n      text: \"You are a sales analyst. Extract structured information from this call transcript. Return strict JSON only, no markdown fences:\\n\\n{\\\"deal_stage_signal\\\": \\\"discovery\\\"|\\\"evaluation\\\"|\\\"negotiation\\\"|\\\"closing\\\"|\\\"unclear\\\", \\\"buying_intent_score\\\": number (1-5), \\\"objections\\\": [string], \\\"competitors_mentioned\\\": [string], \\\"next_steps\\\": [string], \\\"budget_mentioned\\\": string or null, \\\"decision_makers_identified\\\": [string], \\\"key_pain_points\\\": [string], \\\"sentiment\\\": \\\"positive\\\"|\\\"neutral\\\"|\\\"negative\\\"}\\n\\nTRANSCRIPT:\\n\" + $json.transcript\n    }]\n  }]\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "8c10e805-7d63-4ff3-9dff-2a83de010f3e",
+      "name": "Extract Deal Signals",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "BhTaM3LhEvZ8Ffnl",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.candidates[0].content.parts[0].text;\nconst cleaned = raw.replace(/```json|```/g, \"\").trim();\n\ntry {\n  const parsed = JSON.parse(cleaned);\n  return [{ json: { ...parsed, call_id: $('Set Inputs').item.json.call_id } }];\n} catch (e) {\n  return [{ json: { parse_error: true, raw, call_id: $('Set Inputs').item.json.call_id } }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "c512ba7b-1c01-4559-9380-49bc81def209",
+      "name": "Parse Extraction"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "85c9fa21-f298-4ab2-b0e7-29d7d6faec10",
+              "leftValue": "={{ $json.parse_error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        0
+      ],
+      "id": "a2bbe3e0-5317-4c03-bbd9-2016f6039d2f",
+      "name": "Check Parse Success"
+    },
+    {
+      "parameters": {
+        "authentication": "airtableOAuth2Api",
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "app3iOvfCvBwx9uBl",
+          "mode": "list",
+          "cachedResultName": "Sales Call CRM",
+          "cachedResultUrl": "https://airtable.com/app3iOvfCvBwx9uBl"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl7L36DFOjWkxJ2o",
+          "mode": "list",
+          "cachedResultName": "Calls",
+          "cachedResultUrl": "https://airtable.com/app3iOvfCvBwx9uBl/tbl7L36DFOjWkxJ2o"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Call ID": "={{ $json.call_id }}",
+            "Deal Stage": "={{ $json.deal_stage_signal }}",
+            "Buying Intent Score": "={{ $json.buying_intent_score }}",
+            "Objections": "={{ $json.objections.join(\", \") }}",
+            "Competitors Mentioned": "={{ $json.competitors_mentioned.join(\", \") }}",
+            "Next Steps": "={{ $json.next_steps.join(\", \") }}",
+            "Budget Mentioned": "={{ $json.budget_mentioned }}",
+            "Decision Makers": "={{ $json.decision_makers_identified.join(\", \") }}",
+            "Key Pain Points": "={{ $json.key_pain_points.join(\", \") }}",
+            "Sentiment": "={{ $json.sentiment }}",
+            "Last Updated": "={{ $now }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Call ID",
+              "displayName": "Call ID",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Deal Stage",
+              "displayName": "Deal Stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "discovery",
+                  "value": "discovery"
+                },
+                {
+                  "name": "evaluation",
+                  "value": "evaluation"
+                },
+                {
+                  "name": "negotiation",
+                  "value": "negotiation"
+                },
+                {
+                  "name": "closing",
+                  "value": "closing"
+                },
+                {
+                  "name": "unclear",
+                  "value": "unclear"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Buying Intent Score",
+              "displayName": "Buying Intent Score",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Objections",
+              "displayName": "Objections",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Competitors Mentioned",
+              "displayName": "Competitors Mentioned",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Next Steps",
+              "displayName": "Next Steps",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Budget Mentioned",
+              "displayName": "Budget Mentioned",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Decision Makers",
+              "displayName": "Decision Makers",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Key Pain Points",
+              "displayName": "Key Pain Points",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Sentiment",
+              "displayName": "Sentiment",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "positive",
+                  "value": "positive"
+                },
+                {
+                  "name": "neutral",
+                  "value": "neutral"
+                },
+                {
+                  "name": "negative",
+                  "value": "negative"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Last Updated",
+              "displayName": "Last Updated",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        96
+      ],
+      "id": "e03103c9-5ca9-4bd6-8edb-8f1c4672844c",
+      "name": "Update CRM",
+      "credentials": {
+        "airtableOAuth2Api": {
+          "id": "hTtP3cgP5xl1b3rb",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1mPc5VURUQxMJECwxSFVTqKwSksT0fX8_XlNgWS1jmA0",
+          "mode": "list",
+          "cachedResultName": "Sales Call Extraction Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mPc5VURUQxMJECwxSFVTqKwSksT0fX8_XlNgWS1jmA0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mPc5VURUQxMJECwxSFVTqKwSksT0fX8_XlNgWS1jmA0/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "call_id": "={{ $('Parse Extraction').item.json.call_id }}",
+            "timestamp": "={{ $now }}",
+            "transcript": "={{ $('Set Inputs').item.json.transcript }}",
+            "full_extraction_json": "={{ JSON.stringify($('Parse Extraction').item.json) }}",
+            "airtable_record_id": "={{ $json.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "call_id",
+              "displayName": "call_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "transcript",
+              "displayName": "transcript",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "full_extraction_json",
+              "displayName": "full_extraction_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "airtable_record_id",
+              "displayName": "airtable_record_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1344,
+        96
+      ],
+      "id": "b36d939a-2d00-40bc-8953-bc3a8071da6e",
+      "name": "Log Extraction",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "O62lBa9soSQiqvHO",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BR9Q39F8U",
+          "mode": "list",
+          "cachedResultName": "all-myprojects"
+        },
+        "text": "=✅ Call processed: {{ $('Set Inputs').item.json.call_id }}\nDeal stage: {{ $('Parse Extraction').item.json.deal_stage_signal }}\nIntent score: {{ $('Parse Extraction').item.json.buying_intent_score }}/5\nLogged to Airtable + extraction log.",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1552,
+        112
+      ],
+      "id": "d48e4c3e-6669-43c4-8252-b9290fe6761d",
+      "name": "Send a message",
+      "webhookId": "214032d1-5122-4eaa-bae7-5c98652f4671",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "xRhrj4gI2jw9rjm3",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0BR9Q39F8U",
+          "mode": "list",
+          "cachedResultName": "all-myprojects"
+        },
+        "text": "=⚠️ Extraction parsing failed\n\nCall ID: {{ $('Set Inputs').item.json.call_id }}\nRaw Gemini response: {{ $json.raw }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1120,
+        -80
+      ],
+      "id": "36ec9454-5be8-4284-8bdf-bbb5510557ca",
+      "name": "Send a message1",
+      "webhookId": "e120e237-82e1-49aa-a023-2c86b7da18fc",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "xRhrj4gI2jw9rjm3",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Set Inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Inputs": {
+      "main": [
+        [
+          {
+            "node": "Extract Deal Signals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Deal Signals": {
+      "main": [
+        [
+          {
+            "node": "Parse Extraction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Extraction": {
+      "main": [
+        [
+          {
+            "node": "Check Parse Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Parse Success": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update CRM": {
+      "main": [
+        [
+          {
+            "node": "Log Extraction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Extraction": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "09d038d6-7fcf-4666-a51e-3c3cadca9557",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6bf2f277eb096f9dee18f5b4df025385927910c175871a0108ce125439c38285"
+  },
+  "nodeGroups": [],
+  "id": "dtS8j1DQTWp2uUSj",
+  "tags": []
+}
